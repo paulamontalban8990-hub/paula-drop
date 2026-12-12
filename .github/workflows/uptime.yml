@@ -27,6 +27,15 @@ jobs:
                  "https://paula-agent.duckdns.org:8443/health")
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "public door answered: $code"
+          if [ "$code" = "000" ]; then
+            echo "--- why (diagnostics only, no secret involved) ---"
+            getent ahosts paula-agent.duckdns.org | head -4
+            curl -sv --max-time 20 "https://paula-agent.duckdns.org:8443/health" 2>&1 | grep -Ei "trying|connected|ssl|error|refused|timed" | head -12
+            echo "--- plain 8080 ---"
+            curl -s -o /dev/null -w 'plain=%{http_code}\n' --max-time 20 "http://paula-agent.duckdns.org:8080/health"
+            echo "--- port 80 ---"
+            curl -s -o /dev/null -w 'p80=%{http_code}\n' --max-time 20 "http://paula-agent.duckdns.org/paula/proof.txt"
+          fi
         shell: bash
 
       - name: Report a dead door to Sentry
