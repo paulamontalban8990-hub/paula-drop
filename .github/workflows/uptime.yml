@@ -50,9 +50,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${SENTRY_DSN:-}" ]; then echo "no SENTRY_DSN secret; failing the run only"; exit 1; fi
-          python3 - "$SENTRY_DSN" "$CODE" <<'PY'
-          import json, sys, urllib.parse, urllib.request
-          dsn, code = sys.argv[1], sys.argv[2]
+          python3 - <<'PY'
+          import json, os, urllib.parse, urllib.request
+          dsn, code = os.environ["SENTRY_DSN"], os.environ.get("CODE", "000")  # never as argv: ps shows it
           u = urllib.parse.urlparse(dsn)
           proj = [p for p in u.path.strip('/').split('/') if p][-1]
           body = json.dumps({
