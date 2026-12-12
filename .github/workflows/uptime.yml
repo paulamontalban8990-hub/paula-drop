@@ -1,0 +1,57 @@
+name: uptime
+
+# Watches the profile's public door from GitHub's machines, not from the PC — so it still
+# catches "the PC is asleep / the tunnel died", which a watchdog running on the PC cannot.
+#
+# The check asks for /health with no key on purpose: 401 means the front door AND the
+# reverse tunnel AND pc-service all answered. 5xx or no answer means the door is down.
+# No secret is needed to test liveness; SENTRY_DSN (repo secret) is only used to file the alert.
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  door:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe the public door
+        id: probe
+        run: |
+          set +e
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 --retry 2 --retry-delay 5 \
+                 "https://paula-agent.duckdns.org:8443/health")
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "public door answered: $code"
+        shell: bash
+
+      - name: Report a dead door to Sentry
+        if: ${{ steps.probe.outputs.code != '401' && steps.probe.outputs.code != '200' }}
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          CODE: ${{ steps.probe.outputs.code }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SENTRY_DSN:-}" ]; then echo "no SENTRY_DSN secret; failing the run only"; exit 1; fi
+          python3 - "$SENTRY_DSN" "$CODE" <<'PY'
+          import json, sys, urllib.parse, urllib.request
+          dsn, code = sys.argv[1], sys.argv[2]
+          u = urllib.parse.urlparse(dsn)
+          proj = [p for p in u.path.strip('/').split('/') if p][-1]
+          body = json.dumps({
+              "message": f"public door down: https://paula-agent.duckdns.org:8443 answered {code}",
+              "level": "error", "platform": "python", "logger": "uptime-watchdog",
+              "tags": {"where": "github-actions", "code": code},
+          }).encode()
+          req = urllib.request.Request(
+              f"https://sentry.io/api/{proj}/store/", data=body,
+              headers={"Content-Type": "application/json",
+                       "X-Sentry-Auth": f"Sentry sentry_version=7, sentry_key={u.username}, sentry_client=uptime/1.0"})
+          with urllib.request.urlopen(req, timeout=15) as r:
+              print("sentry event:", json.loads(r.read().decode() or "{}").get("id"))
+          PY
+          exit 1
