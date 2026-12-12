@@ -7,9 +7,13 @@ name: uptime
 # reverse tunnel AND pc-service all answered. 5xx or no answer means the door is down.
 # No secret is needed to test liveness; SENTRY_DSN (repo secret) is only used to file the alert.
 
+# STATUS 2026-12-12: this workflow CANNOT watch the door. GitHub's runners time out to
+# paula-agent.duckdns.org on 80, 8080 and 8443 (code 000) while six other external nodes
+# answer in ~0.2 s — their egress is not a usable vantage point for this host. Schedule
+# removed so nobody trusts a check that never runs correctly. The real watchdog is
+# /opt/paula-door-watch.py on the VPS (systemd timer, 5 min) reporting to Sentry's
+# `public-door` monitor. Kept only for manual one-off probes.
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions:
